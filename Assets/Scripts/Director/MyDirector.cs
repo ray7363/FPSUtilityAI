@@ -23,6 +23,12 @@ namespace ZombieFPS
 
         private const int EnemyCap = 30;
 
+        [Header("Action settings")]
+        [SerializeField] private float actionCooldown = 3f;
+        [SerializeField] private int hordeSize = 5;
+
+        private float lastActionTime = -999f;
+
         public Dictionary<string, float> Context = new();
 
         public void OnGameStart(DirectorContext context, DirectorActions actions)
@@ -61,9 +67,34 @@ namespace ZombieFPS
             tankSpawnTimer = Context["TankSpawnTimer"];
 
             var bestAction = ChooseAction();
-            switch (bestAction?.Name)
+            if (bestAction == null) return;
+            if (context.GameTime - lastActionTime < actionCooldown) return;
+            lastActionTime = context.GameTime;
+            Debug.Log(bestAction.Name);
+            switch (bestAction.Name)
             {
                 case "SpawnAmmo":
+                    SpawnPickup(context, actions, PickupType.Ammo);
+                    break;
+                case "SpawnHealing":
+                    SpawnPickup(context, actions, PickupType.Health);
+                    break;
+                case "SpawnGrenade":
+                    SpawnPickup(context, actions, PickupType.Grenade);
+                    break;
+                case "SpawnTank":
+                    if (SpawnEnemyNearPlayer(context, actions, EnemyType.Tank, true))
+                        Context["TankSpawnTimer"] = 0f;
+                    break;
+                case "SpawnRegularEnemy":
+                    SpawnEnemyNearPlayer(context, actions, EnemyType.Common, false);
+                    break;
+                case "IncreaseDifficulty":
+                    actions.SetEnemyDamageMultiplier(Mathf.Min(context.EnemyDamageMultiplier + 0.1f, 2f));
+                    actions.SetEnemySpeedMultiplier(Mathf.Min(context.EnemySpeedMultiplier + 0.05f, 1.5f));
+                    break;
+                case "SpawnHorde":
+                    actions.TriggerHorde(hordeSize);
                     break;
             }
         }
@@ -85,16 +116,31 @@ namespace ZombieFPS
             return bestAction;
         }
 
-        private bool SpawnEnemyNearPlayer(DirectorContext context, DirectorActions actions, EnemyType type, float minDistance = 8f, float maxDistance = 25f, bool alerted = false)
+        private bool SpawnEnemyNearPlayer(DirectorContext context, DirectorActions actions, EnemyType type, bool alerted)
         {
             foreach (var point in context.EnemySpawnPoints)
             {
+                float minDistance = 8f;
+                float maxDistance = 20f;
                 if (point.IsOccupied || point.IsVisibleToPlayer) continue;
                 if (point.DistanceToPlayer < minDistance || point.DistanceToPlayer > maxDistance) continue;
 
                 return actions.SpawnEnemy(type, point, alerted);
             }
+            Debug.Log("Occupied");
+            return false;
+        }
 
+        private bool SpawnPickup(DirectorContext context, DirectorActions actions, PickupType type)
+        {
+            foreach (var point in context.PickupSpawnPoints)
+            {
+                if (point.IsOccupied) continue;
+                if (point.DistanceToPlayer < 5f || point.DistanceToPlayer > 20f) continue;
+
+                return actions.SpawnPickup(type, point);
+            }
+            Debug.Log("Occupied");
             return false;
         }
 
